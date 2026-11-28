@@ -68,7 +68,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 <div id="lib">
   <header>
     <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano.</p></div>
-    <div class="tools"><button id="theme" aria-label="Cambiar tema">Tema</button><button id="gdrive" hidden>Abrir desde Drive</button><button class="primary" id="add">Añadir partitura</button></div>
+    <div class="tools"><button id="theme" aria-label="Cambiar tema">Tema</button><button id="gdrive" hidden>Elegir de Drive</button><button id="gsync" hidden>Actualizar de Drive</button><button class="primary" id="add">Añadir partitura</button></div>
   </header>
   <div id="list"></div>
   <p class="sub" id="note" style="margin-top:24px"></p>
@@ -153,6 +153,7 @@ async function addFiles(files){
 }
 async function renderLib(){
   const items=(await dbAll()||[]).sort((a,b)=>b.added-a.added);
+  const gs=document.getElementById('gsync');if(gs)gs.hidden=!items.some(x=>x.driveId);
   const list=$('#list');list.innerHTML='';
   if(!items.length){
     list.innerHTML='<div class="empty"><b>Aún no hay partituras</b>Añade archivos PDF o fotos de tus partituras. Se guardan en esta tablet y funcionan sin conexión.</div>';
@@ -289,26 +290,21 @@ addEventListener('keydown',e=>{
 });
 let rt;addEventListener('resize',()=>{if($('#reader').hidden)return;clearTimeout(rt);rt=setTimeout(show,150)});
 
-/* ---------- Google Drive (API de Google, tu propia cuenta) ---------- */
-const FOLDER='application/vnd.google-apps.folder';
-const FILES="(mimeType = 'application/pdf' or mimeType contains 'image/')";
-const SCOPE='https://www.googleapis.com/auth/drive.readonly';
-$('#gdrive').hidden=false;
+/* ---------- Google Drive: cada persona entra con su Google y elige sus partituras ---------- */
+const SCOPE='https://www.googleapis.com/auth/drive.file';
+const CFG=Object.assign({clientId:'',apiKey:'',appId:''},(()=>{try{return JSON.parse(lsGet('atril-cfg')||'{}')}catch(e){return{}}})());
+const MIMES='application/pdf,image/png,image/jpeg,image/webp';
 let token=null,tokenExp=0;
-const getCid=()=>lsGet('atril-cid')||'';
-const D={stack:[{id:'root',name:'Mi unidad'}],mode:'folder',q:'',token:null,rows:[],busy:false};
-const esc=s=>s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-const sz=n=>{n=+n;return !n?'':n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB'};
-function loadGsi(){return new Promise((res,rej)=>{
-  if(window.google&&google.accounts&&google.accounts.oauth2)return res();
-  const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';
-  s.onload=res;s.onerror=()=>rej({code:'sin_red'});document.head.append(s);
+const note=t=>{$('#note').textContent=t||''};
+function loadScript(src){return new Promise((res,rej)=>{
+  if(document.querySelector('script[src="'+src+'"]'))return res();
+  const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej({code:'sin_red'});document.head.append(s);
 })}
 async function getToken(force){
   if(!force&&token&&Date.now()<tokenExp-60000)return token;
-  await loadGsi();
+  await loadScript('https://accounts.google.com/gsi/client');
   return new Promise((res,rej)=>{
-    const tc=google.accounts.oauth2.initTokenClient({client_id:getCid(),scope:SCOPE,
+    const tc=google.accounts.oauth2.initTokenClient({client_id:CFG.clientId,scope:SCOPE,
       callback:r=>{if(r.error)return rej({code:'auth',message:r.error});
         token=r.access_token;tokenExp=Date.now()+(r.expires_in||3600)*1000;lsSet('atril-auth','1');res(token)},
       error_callback:e=>rej({code:'auth',message:e&&e.type})});
@@ -324,95 +320,67 @@ async function gfetch(url){
     return r;
   }
 }
-function errMsg(e){
+function errText(e){
   const c=e&&e.code;
-  if(c==='sin_red')return['Sin conexión','Para traer partituras de Drive hace falta internet. Las que ya abriste siguen en tu biblioteca.'];
-  if(c==='auth')return['No se pudo iniciar sesión','Acepta el acceso a Drive en la ventana de Google. Si no se abrió, permite las ventanas emergentes para esta página.'];
-  if(c==='http_403')return['Drive rechazó el acceso','Revisa que la API de Google Drive esté activada en tu proyecto y que tu cuenta figure como usuario de prueba.'];
-  if(c==='http_404')return['No se encontró el archivo','Puede que lo hayan movido o borrado.'];
-  return['No se pudo completar','Código: '+(c||'desconocido')];
+  if(c==='sin_red')return'Sin conexión. Para traer partituras de Drive hace falta internet.';
+  if(c==='auth')return'No se pudo iniciar sesión con Google. Acepta el acceso en la ventana y permite las ventanas emergentes.';
+  if(c==='http_404')return'Drive ya no tiene ese archivo.';
+  if(c==='http_403')return'Drive no dejó leer ese archivo. Vuelve a elegirlo con "Elegir de Drive".';
+  return'No se pudo completar ('+(c||'error')+').';
 }
-function dMsg(title,body,retry){
-  const d=$('#dlist');d.innerHTML='';const m=document.createElement('div');m.className='msg';
-  const b=document.createElement('b');b.textContent=title;m.append(b,document.createTextNode(body));
-  if(retry){const r=document.createElement('button');r.textContent='Reintentar';r.style.marginTop='12px';r.style.display='block';r.onclick=retry;m.append(r)}
-  d.append(m);
+const configured=()=>CFG.clientId&&CFG.apiKey;
+async function importOne(id,have){
+  const m=await (await gfetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?fields=id,name,mimeType,modifiedTime')).json();
+  if(have&&have.driveMod===m.modifiedTime)return'igual';
+  const r=await gfetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media');
+  const isPdf=m.mimeType==='application/pdf';
+  const blob=new Blob([await r.blob()],{type:m.mimeType});
+  if(isPdf&&pdfOK){const t=await pdfjsLib.getDocument({data:await blob.arrayBuffer()}).promise;t.destroy()}
+  await dbPut({id:have?have.id:uid(),name:m.name.replace(/\.(pdf|png|jpe?g|webp)$/i,''),kind:isPdf?'pdf':'img',blobs:[blob],
+    page:have?have.page:1,added:have?have.added:Date.now(),driveId:id,driveMod:m.modifiedTime});
+  return have?'actualizada':'nueva';
 }
-function dSetup(){
-  const d=$('#dlist');d.innerHTML='';const m=document.createElement('div');m.className='msg';
-  m.innerHTML='<b>Conecta tu Drive una sola vez</b>Pega el ID de cliente de Google (termina en .apps.googleusercontent.com). Se guarda solo en esta tablet.';
-  const i=document.createElement('input');i.id='cid';i.placeholder='1234-abc.apps.googleusercontent.com';i.value=getCid();
-  i.style.cssText='width:100%;min-height:44px;margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--surface);color:var(--fg);font:inherit';
-  const b=document.createElement('button');b.className='primary';b.textContent='Guardar y conectar';
-  b.onclick=()=>{const v=i.value.trim();if(!/\.apps\.googleusercontent\.com$/.test(v)){i.focus();return}lsSet('atril-cid',v);dLoad(false)};
-  m.append(i,b);d.append(m);
-}
-function dQuery(){
-  if(D.q)return"name contains '"+esc(D.q)+"' and trashed = false and "+FILES;
-  if(D.mode==='recent')return'trashed = false and '+FILES;
-  return"'"+esc(D.stack[D.stack.length-1].id)+"' in parents and trashed = false and (mimeType = '"+FOLDER+"' or "+FILES+')';
-}
-async function dLoad(more){
-  if(!getCid()){dSetup();return}
-  if(D.busy)return;D.busy=true;
-  if(!more){D.rows=[];D.token=null;dMsg('Cargando…','')}
-  $('#crumbs').textContent=D.q?'Resultados para “'+D.q+'”':D.mode==='recent'?'Recientes':D.stack.map(s=>s.name).join(' / ');
+async function pickDrive(){
+  if(!configured()){note('Falta terminar la configuración de Google de esta app. Mientras tanto puedes añadir partituras desde el dispositivo.');return}
   try{
-    const u=new URL('https://www.googleapis.com/drive/v3/files');
-    u.searchParams.set('q',dQuery());u.searchParams.set('pageSize','50');
-    u.searchParams.set('fields','nextPageToken,files(id,name,mimeType,size,modifiedTime)');
-    if(D.mode==='recent'&&!D.q)u.searchParams.set('orderBy','viewedByMeTime desc');
-    else if(D.q)u.searchParams.set('orderBy','modifiedTime desc');
-    if(more&&D.token)u.searchParams.set('pageToken',D.token);
-    const p=await (await gfetch(u)).json();
-    D.rows=D.rows.concat((p.files||[]).map(f=>({id:f.id,title:f.name,mimeType:f.mimeType,fileSize:f.size,modifiedTime:f.modifiedTime})));
-    D.token=p.nextPageToken||null;
-    if(D.mode==='folder'&&!D.q)D.rows.sort((a,b)=>(b.mimeType===FOLDER)-(a.mimeType===FOLDER)||a.title.localeCompare(b.title,undefined,{numeric:true}));
-    dRender();
-  }catch(e){const [t,b]=errMsg(e);dMsg(t,b,()=>dLoad(false))}
-  D.busy=false;
+    note('Conectando con Google…');
+    await getToken();
+    await loadScript('https://apis.google.com/js/api.js');
+    await new Promise(r=>gapi.load('picker',r));
+    const mine=new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes(MIMES).setIncludeFolders(true).setSelectFolderEnabled(false);
+    const shared=new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes(MIMES).setOwnedByMe(false);
+    const b=new google.picker.PickerBuilder().addView(mine).addView(shared)
+      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setOAuthToken(token).setDeveloperKey(CFG.apiKey).setLocale('es')
+      .setCallback(async d=>{
+        if(d.action==='cancel'){note('');return}
+        if(d.action!=='picked')return;
+        const docs=d.docs||[];let ok=0,fail=0;
+        for(let i=0;i<docs.length;i++){
+          note('Descargando '+(i+1)+' de '+docs.length+'…');
+          try{const all=await dbAll()||[];await importOne(docs[i].id,all.find(x=>x.driveId===docs[i].id));ok++}catch(e){fail++;note(errText(e))}
+        }
+        await renderLib();
+        if(!fail)note(ok+(ok===1?' partitura lista.':' partituras listas.'));
+      });
+    if(CFG.appId)b.setAppId(CFG.appId);
+    b.build().setVisible(true);note('');
+  }catch(e){note(errText(e))}
 }
-function dRender(){
-  const d=$('#dlist');d.innerHTML='';
-  const wrap=document.createElement('div');wrap.className='rows';
-  const mk=(label,kind,fn)=>{const b=document.createElement('button');b.className='row';
-    const t=document.createElement('span');t.className='t';t.textContent=label;
-    const k=document.createElement('span');k.className='k';k.textContent=kind;b.append(t,k);b.onclick=fn;wrap.append(b);return b};
-  if(!D.q&&D.mode==='folder'&&D.stack.length>1)mk('← Subir una carpeta','',()=>{D.stack.pop();dLoad()});
-  if(!D.q&&D.mode==='folder'&&D.stack.length===1)mk('Recientes','Ver',()=>{D.mode='recent';dLoad()});
-  if(!D.q&&D.mode==='recent')mk('← Mis carpetas','',()=>{D.mode='folder';dLoad()});
-  for(const f of D.rows){
-    if(f.mimeType===FOLDER)mk('📁 '+f.title,'Carpeta',()=>{D.q='';$('#dq').value='';D.mode='folder';D.stack.push({id:f.id,name:f.title});dLoad()});
-    else{const b=mk(f.title,sz(f.fileSize),()=>importDrive(f,b));}
+async function syncDrive(){
+  const items=(await dbAll()||[]).filter(x=>x.driveId);
+  if(!items.length){note('Aún no hay partituras de Drive para actualizar.');return}
+  let n=0,fail=0;
+  for(let i=0;i<items.length;i++){
+    note('Revisando '+(i+1)+' de '+items.length+'…');
+    try{if(await importOne(items[i].driveId,items[i])==='actualizada')n++}catch(e){fail++;if(e&&e.code==='auth'||e&&e.code==='sin_red'){note(errText(e));return}}
   }
-  if(!D.rows.length){const m=document.createElement('div');m.className='msg';m.textContent='No hay PDF ni imágenes aquí.';wrap.append(m)}
-  d.append(wrap);
-  if(D.token){const m=document.createElement('button');m.textContent='Cargar más';m.style.marginTop='12px';m.onclick=()=>dLoad(true);d.append(m)}
-  const c=document.createElement('button');c.textContent='Cambiar ID de cliente';c.style.cssText='margin-top:20px;border:0;color:var(--muted);display:block';c.onclick=dSetup;d.append(c);
+  await renderLib();
+  note(n?n+(n===1?' partitura actualizada.':' partituras actualizadas.'):'Todo está al día.'+(fail?' ('+fail+' no se pudieron revisar)':''));
 }
-async function importDrive(f,btn){
-  const k=btn.querySelector('.k'),old=k.textContent;
-  const all=await dbAll()||[];const have=all.find(x=>x.driveId===f.id);
-  if(have&&have.driveMod===f.modifiedTime){showDrive(false);openScore(have);return}
-  k.textContent='Descargando…';btn.disabled=true;
-  try{
-    const r=await gfetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(f.id)+'?alt=media');
-    const isPdf=f.mimeType==='application/pdf';
-    const blob=new Blob([await r.blob()],{type:f.mimeType});
-    if(isPdf&&pdfOK){const t=await pdfjsLib.getDocument({data:await blob.arrayBuffer()}).promise;t.destroy()}
-    const it={id:have?have.id:uid(),name:f.title.replace(/\.(pdf|png|jpe?g|webp)$/i,''),kind:isPdf?'pdf':'img',blobs:[blob],
-      page:have?have.page:1,added:have?have.added:Date.now(),driveId:f.id,driveMod:f.modifiedTime};
-    await dbPut(it);k.textContent=old;btn.disabled=false;
-    showDrive(false);openScore(it);
-  }catch(e){
-    btn.disabled=false;k.textContent='Error';
-    const [t,b]=errMsg(e);setTimeout(()=>{k.textContent=old},2500);dMsg(t,b,()=>dLoad(false));
-  }
-}
-function showDrive(on){$('#drive').hidden=!on;$('#lib').hidden=on;if(!on)renderLib()}
-$('#gdrive').onclick=()=>{showDrive(true);dLoad(false)};
-$('#dback').onclick=()=>showDrive(false);
-let dt;$('#dq').oninput=e=>{clearTimeout(dt);dt=setTimeout(()=>{D.q=e.target.value.trim();dLoad(false)},450)};
+$('#gdrive').hidden=false;$('#gdrive').textContent='Elegir de Drive';$('#gdrive').onclick=pickDrive;
+$('#gsync').onclick=syncDrive;
+dbReady.then(async()=>{if((await dbAll()||[]).some(x=>x.driveId))$('#gsync').hidden=false});
 
 dbReady.then(renderLib);
 if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
