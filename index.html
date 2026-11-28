@@ -63,6 +63,8 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 .msg b{color:var(--fg);display:block;margin-bottom:4px}
 .pg{position:relative}.hl{position:absolute;pointer-events:none;border-radius:3px;transition:left .15s,top .15s,width .15s}.hl.line{background:rgba(255,190,0,.22)}.hl.word{background:rgba(255,190,0,.5);outline:2px solid #e0a000}
 #toast{position:absolute;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:min(90vw,460px);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;z-index:7;text-align:center;font-size:.9rem}
+#chip{position:absolute;left:50%;top:calc(66px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:7;background:var(--accent);color:var(--accent-fg);padding:6px 14px;border-radius:999px;font-weight:600;font-size:.9rem;white-space:nowrap}
+#heard{position:absolute;left:12px;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:7;max-width:70vw;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--muted);padding:4px 10px;border-radius:8px;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #peek{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:6;background:color-mix(in srgb,var(--bg) 92%,transparent);display:none}
 .hide #peek{display:block}
 @media (max-width:600px){#bot{flex-wrap:wrap}#bot .tools{width:100%;justify-content:center}}
@@ -89,6 +91,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 <div id="reader" hidden>
   <div id="stage"><div id="pages"></div><div id="loading" hidden>Cargando…</div></div>
   <div id="toast" hidden></div>
+  <div id="chip" hidden></div><div id="heard" hidden></div>
   <button id="peek" aria-label="Mostrar ajustes de lectura">Ajustes</button>
   <div class="bar" id="top">
     <button id="back">← Biblioteca</button><div id="title"></div>
@@ -395,31 +398,47 @@ dbReady.then(async()=>{if((await dbAll()||[]).some(x=>x.driveId))$('#gsync').hid
 
 /* ---------- Seguir la letra con el micrófono ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const F={on:false,words:null,L:'',own:null,start:null,pos:-1,cpos:0,rec:null,doc:null,last:0,timer:0,pending:''};
+const F={on:false,words:null,L:'',own:null,start:null,pos:-1,cpos:0,rec:null,doc:null,last:0,timer:0,pending:'',got:0,wd:0};
 let toastT;
 function toast(t,ms){const e=$('#toast');e.textContent=t;e.hidden=!t;clearTimeout(toastT);if(t&&ms!==0)toastT=setTimeout(()=>{e.hidden=true},ms||4000)}
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-zñü]/g,'');
 const CHORD=/^[A-G][#b]?(m|M|maj7?|min|sus[24]?|dim|aug|add\d+)?\d*(\/[A-G][#b]?)?$/;
+const SECTION=/^(intro|introducci[oó]n|verso|puente|estribillo|interludio|coro|pre-?coro|final|outro|tag|instrumental|solo)\b/i;
 async function buildWords(){
   if(F.words&&F.doc===R.it.id)return F.words;
-  const toks=[];
+  const items=[];
   for(let p=1;p<=R.n;p++){
-    toast('Leyendo la letra… '+p+' de '+R.n,0);
+    toast('Leyendo la partitura… '+p+' de '+R.n,0);
     const pg=await R.pdf.getPage(p);const tc=await pg.getTextContent();
-    for(const it of tc.items){
-      if(!it.str||!it.str.trim())continue;
-      const tx=it.transform,x0=tx[4],y0=tx[5],h=it.height||Math.abs(tx[3])||10,W=it.width||0,total=it.str.length||1;
+    const arr=tc.items.filter(it=>it.str&&it.str.trim());
+    arr.forEach((it,ai)=>{
+      const tx=it.transform,x0=tx[4],y0=tx[5],h=it.height||Math.abs(tx[3])||10,W=it.width||0,str=it.str,total=str.length||1;
+      const trimmed=str.trim();
+      if(SECTION.test(trimmed)){items.push({k:'sec',txt:trimmed.replace(/\s+/g,' '),p,x:x0,y:y0,h,w:W});return}
+      // tempo: un número 40-220 justo después de un "="
+      if(/^\d{2,3}$/.test(trimmed)){
+        const prev=arr[ai-1];const b=+trimmed;
+        if(prev&&/=/.test(prev.str)&&b>=40&&b<=220)items.push({k:'tempo',bpm:b,p,x:x0,y:y0,h,w:W});
+        return;
+      }
       let off=0;
-      for(const part of it.str.split(/(\s+)/)){
+      for(const part of str.split(/(\s+)/)){
         const len=part.length,t=part.trim();
-        if(t&&!CHORD.test(t)){const n=norm(part);if(n.length>=1)toks.push({n,p,x:x0+W*off/total,y:y0,w:W*len/total,h})}
+        if(t&&!CHORD.test(t)){const n=norm(part);if(n.length>=1)items.push({k:'lyr',n,p,x:x0+W*off/total,y:y0,w:W*len/total,h})}
         off+=len;
       }
-    }
+    });
   }
-  // texto continuo de letras sin espacios ni guiones: así las sílabas sueltas no estorban
-  let L='';const own=[],start=[];
-  toks.forEach((t,i)=>{start.push(L.length);L+=t.n;for(let k=0;k<t.n.length;k++)own.push(i)});
+  // orden de lectura: página, de arriba abajo por renglón, y de izquierda a derecha
+  items.sort((a,b)=>a.p-b.p||(Math.round(b.y/3)-Math.round(a.y/3))||a.x-b.x);
+  const toks=[];let sec='',bpm=0,L='';const own=[],start=[];
+  for(const it of items){
+    if(it.k==='sec'){sec=it.txt;continue}
+    if(it.k==='tempo'){bpm=it.bpm;continue}
+    it.sec=sec;it.bpm=bpm;
+    start.push(L.length);L+=it.n;for(let k=0;k<it.n.length;k++)own.push(toks.length);
+    toks.push(it);
+  }
   F.words=toks;F.L=L;F.own=own;F.start=start;F.doc=R.it.id;toast('');
   return toks;
 }
@@ -436,14 +455,21 @@ function editDist(a,b){
   }
   return prev[m];
 }
+function chip(){
+  const e=$('#chip');if(!F.on||F.pos<0||!F.words||!F.words[F.pos]){e.hidden=true;return}
+  const w=F.words[F.pos];
+  const txt=[w.sec,w.bpm?'♩ = '+w.bpm:''].filter(Boolean).join('  ·  ');
+  e.textContent=txt;e.hidden=!txt;
+}
 function drawHL(){
   document.querySelectorAll('.hl').forEach(e=>e.remove());
+  chip();
   if(!F.on||F.pos<0||!F.words||!F.words[F.pos]||!R.shown)return;
   const cur=F.words[F.pos];
   const wrap=pages.querySelector('.pg[data-page="'+cur.p+'"]');if(!wrap)return;
   const i=R.shown.indexOf(cur.p),H=R.dims[i].h,s=R.scale;
   let x1=1e9,x2=0;
-  for(const w of F.words)if(w.p===cur.p&&Math.abs(w.y-cur.y)<cur.h*0.7){x1=Math.min(x1,w.x);x2=Math.max(x2,w.x+w.w)}
+  for(const w of F.words)if(w.p===cur.p&&Math.abs(w.y-cur.y)<4){x1=Math.min(x1,w.x);x2=Math.max(x2,w.x+w.w)}
   const mk=(x,w,cls)=>{const d=document.createElement('div');d.className='hl '+cls;
     d.style.cssText='left:'+x*s+'px;top:'+(H-cur.y-cur.h)*s+'px;width:'+w*s+'px;height:'+cur.h*1.3*s+'px';wrap.append(d);return d};
   mk(x1-2,x2-x1+4,'line');
@@ -457,7 +483,7 @@ function followTo(){
 function matchHeard(text){
   if(!F.L)return;
   const h=norm(text);const m=Math.min(h.length,28);
-  if(m<9)return;
+  if(m<6)return;
   const q=h.slice(-m),L=F.L;
   const search=(a,b,min)=>{
     let be=-1,bs=-1;
@@ -467,14 +493,16 @@ function matchHeard(text){
     }
     return bs>=min?be:-1;
   };
-  let e=search(F.cpos-70,F.cpos+420,0.5);
-  if(e<0&&m>=16)e=search(0,L.length,0.68);
+  let e=search(F.cpos-70,F.cpos+420,0.45);
+  if(e<0&&m>=14)e=search(0,L.length,0.62);
   if(e<0)return;
   F.cpos=e;
   const tok=F.own[e-1];
   if(tok!==F.pos){F.pos=tok;followTo()}
 }
 function onHeard(text){
+  F.got=Date.now();
+  const hd=$('#heard');hd.textContent='Oigo: '+text.slice(-48);hd.hidden=false;
   F.pending=text;
   const now=Date.now();
   if(now-F.last>220){F.last=now;matchHeard(text)}
@@ -498,14 +526,18 @@ async function startFollow(){
   resetPosToPage();
   const rec=new SR();rec.lang='es-ES';rec.continuous=true;rec.interimResults=true;
   rec.onresult=e=>onHeard(e.results[e.results.length-1][0].transcript);
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){toast('Permite el micrófono para esta página.',6000);stopFollow()}};
+  rec.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){toast('Permite el micrófono para esta página.',6000);stopFollow()}
+    else if(e.error==='network'){toast('El reconocimiento de voz necesita internet.',6000)}
+  };
   rec.onend=()=>{if(F.on){try{rec.start()}catch(err){}}};
-  F.rec=rec;try{rec.start()}catch(e){}
+  F.rec=rec;F.got=0;try{rec.start()}catch(e){}
   toast('Escuchando. Canta y te sigo.');
+  clearTimeout(F.wd);F.wd=setTimeout(()=>{if(F.on&&!F.got)toast('No oigo nada. Revisa el micrófono y el volumen.',7000)},9000);
 }
 function stopFollow(){
-  F.on=false;clearTimeout(F.timer);if(F.rec){F.rec.onend=null;try{F.rec.stop()}catch(e){}F.rec=null}
-  syncFollow();drawHL();toast('');
+  F.on=false;clearTimeout(F.timer);clearTimeout(F.wd);if(F.rec){F.rec.onend=null;try{F.rec.stop()}catch(e){}F.rec=null}
+  syncFollow();drawHL();toast('');$('#heard').hidden=true;$('#chip').hidden=true;
 }
 $('#follow').onclick=()=>F.on?stopFollow():startFollow();
 
