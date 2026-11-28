@@ -292,7 +292,7 @@ let rt;addEventListener('resize',()=>{if($('#reader').hidden)return;clearTimeout
 
 /* ---------- Google Drive: cada persona entra con su Google y elige sus partituras ---------- */
 const SCOPE='https://www.googleapis.com/auth/drive.file';
-const CFG=Object.assign({clientId:'',apiKey:'',appId:''},(()=>{try{return JSON.parse(lsGet('atril-cfg')||'{}')}catch(e){return{}}})());
+const CFG=Object.assign({clientId:'176014958218-nho63d9n6diu9de9aiied1mg65fqi92h.apps.googleusercontent.com',apiKey:'AIzaSyDLPIgPi8fgQ-vlfg_JGIUjWkc8L1AgwAc',appId:'176014958218'},(()=>{try{return JSON.parse(lsGet('atril-cfg')||'{}')}catch(e){return{}}})());
 const MIMES='application/pdf,image/png,image/jpeg,image/webp';
 let token=null,tokenExp=0;
 const note=t=>{$('#note').textContent=t||''};
