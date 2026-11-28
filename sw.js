@@ -1,5 +1,6 @@
 // Atril: guarda la app y el lector de PDF para que abra sin conexión.
-const CACHE = 'atril-v8';
+// La página principal se pide primero a la red (así siempre llega la versión nueva) y, sin conexión, sale de la copia guardada.
+const CACHE = 'atril-v9';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -29,11 +30,21 @@ self.addEventListener('fetch', e => {
   const mine = url.origin === location.origin;
   const cdn = url.hostname === 'cdnjs.cloudflare.com' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!mine && !cdn) return; // Google Drive y el inicio de sesión van directo a la red
+  const isPage = mine && (req.mode === 'navigate' || /\/(index\.html)?$/.test(url.pathname));
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
+    if (isPage) { // red primero para la app
+      try {
+        const r = await fetch(req, { cache: 'no-store' });
+        if (r && r.ok) c.put(req, r.clone());
+        return r;
+      } catch (err) {
+        return (await c.match(req, { ignoreSearch: true })) || (await c.match('./index.html')) || Response.error();
+      }
+    }
     const hit = await c.match(req, { ignoreSearch: mine });
     const net = fetch(req).then(r => { if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone()); return r; });
-    if (hit) { net.catch(() => {}); return hit; } // rápido: caché primero, actualiza al fondo
-    try { return await net; } catch (err) { return (await c.match('./index.html')) || Response.error(); }
+    if (hit) { net.catch(() => {}); return hit; }
+    try { return await net; } catch (err) { return Response.error(); }
   })());
 });

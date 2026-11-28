@@ -74,7 +74,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 </head><body>
 <div id="lib">
   <header>
-    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano.</p></div>
+    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano. · v9</p></div>
     <div class="tools"><button id="theme" aria-label="Cambiar tema">Tema</button><button id="gdrive" hidden>Elegir de Drive</button><button id="gsync" hidden>Actualizar de Drive</button><button class="primary" id="add">Añadir partitura</button></div>
   </header>
   <div id="list"></div>
@@ -96,7 +96,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
   <button id="peek" aria-label="Mostrar ajustes de lectura">Ajustes</button>
   <div class="bar" id="top">
     <button id="back">← Biblioteca</button><div id="title"></div>
-    <button id="hidebar" aria-label="Ocultar ajustes">Ocultar</button><button id="follow" aria-pressed="false">Seguir voz</button><button id="night" aria-pressed="false">Noche</button>
+    <button id="hidebar" aria-label="Ocultar ajustes">Ocultar</button><button id="fmode" aria-label="Modo de seguimiento">Por notas</button><button id="follow" aria-pressed="false">Seguir voz</button><button id="night" aria-pressed="false">Noche</button>
   </div>
   <div class="bar" id="bot">
     <button id="prev" aria-label="Página anterior">‹</button>
@@ -667,11 +667,11 @@ async function startFollow(){
   if(!R.pdf){toast('Solo funciona con partituras en PDF.');return}
   F.on=true;syncFollow();
   let notes=[];
-  try{notes=await buildNotes()}catch(e){notes=[]}
+  if(F.pref==='notes'){try{notes=await buildNotes()}catch(e){notes=[]}}
   if(notes.length>=8){
     F.mode='notes';resetPosToPage();
     try{await startPitch()}catch(e){toast('Permite el micrófono para esta página.',6000);stopFollow();return}
-    toast('Escuchando. Canta y te sigo por las notas.');
+    toast('Escuchando. Canta (hablando no sirve): sigo la altura de tu voz. Para seguir lo que dices, cambia a «Por letra».',7000);
     clearTimeout(F.wd);F.got=0;F.wd=setTimeout(()=>{if(F.on&&!F.got)toast('No oigo nada. Revisa el micrófono y el volumen.',7000)},9000);
     return;
   }
@@ -698,6 +698,10 @@ function stopFollow(){
   syncFollow();drawHL();toast('');$('#heard').hidden=true;$('#chip').hidden=true;
 }
 $('#follow').onclick=()=>F.on?stopFollow():startFollow();
+F.pref=lsGet('atril-fmode')==='lyrics'?'lyrics':'notes';
+function syncMode(){$('#fmode').textContent=F.pref==='notes'?'Por notas':'Por letra'}
+$('#fmode').onclick=()=>{const was=F.on;if(was)stopFollow();F.pref=F.pref==='notes'?'lyrics':'notes';lsSet('atril-fmode',F.pref);syncMode();if(was)startFollow()};
+syncMode();
 
 dbReady.then(renderLib);
 if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
