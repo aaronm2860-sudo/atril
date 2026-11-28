@@ -14,6 +14,7 @@
   --bg:#171615; --surface:#232120; --fg:#ece8e3; --muted:#9a948c; --line:#3a3734;
   --accent:#e0866f; --accent-fg:#1b1210; --stage:#0f0e0e; color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font:15px/1.4 var(--f-ui);margin:0;overflow:hidden;-webkit-tap-highlight-color:transparent;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -74,7 +75,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 </head><body>
 <div id="lib">
   <header>
-    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano. · v10</p></div>
+    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano. · v11</p></div>
     <div class="tools"><button id="theme" aria-label="Cambiar tema">Tema</button><button id="gdrive" hidden>Elegir de Drive</button><button id="gsync" hidden>Actualizar de Drive</button><button class="primary" id="add">Añadir partitura</button></div>
   </header>
   <div id="list"></div>
