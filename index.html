@@ -63,7 +63,9 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 .msg b{color:var(--fg);display:block;margin-bottom:4px}
 .pg{position:relative}.hl{position:absolute;pointer-events:none;border-radius:3px;transition:left .15s,top .15s,width .15s}.hl.line{background:rgba(255,190,0,.22)}.hl.word{background:rgba(255,190,0,.5);outline:2px solid #e0a000}
 #toast{position:absolute;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:min(90vw,460px);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;z-index:7;text-align:center;font-size:.9rem}
-@media (max-width:600px){#bot .tools{display:none}}
+#peek{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:calc(10px + env(safe-area-inset-top,0px));z-index:6;background:color-mix(in srgb,var(--bg) 92%,transparent);display:none}
+.hide #peek{display:block}
+@media (max-width:600px){#bot{flex-wrap:wrap}#bot .tools{width:100%;justify-content:center}}
 @media (prefers-reduced-motion:reduce){.bar{transition:none}}
 </style>
 </head><body>
@@ -87,9 +89,10 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 <div id="reader" hidden>
   <div id="stage"><div id="pages"></div><div id="loading" hidden>Cargando…</div></div>
   <div id="toast" hidden></div>
+  <button id="peek" aria-label="Mostrar ajustes de lectura">Ajustes</button>
   <div class="bar" id="top">
     <button id="back">← Biblioteca</button><div id="title"></div>
-    <button id="follow" aria-pressed="false">Seguir voz</button><button id="night" aria-pressed="false">Noche</button>
+    <button id="hidebar" aria-label="Ocultar ajustes">Ocultar</button><button id="follow" aria-pressed="false">Seguir voz</button><button id="night" aria-pressed="false">Noche</button>
   </div>
   <div class="bar" id="bot">
     <button id="prev" aria-label="Página anterior">‹</button>
@@ -215,7 +218,7 @@ async function openScore(it){
   R.cur=Math.min(R.cur,R.n);
   $('#seek').max=R.n;
   syncButtons();show();
-  setTimeout(()=>$('#reader').classList.add('hide'),2500);
+  
 }
 function closeScore(){
   if(F.on)stopFollow();
@@ -270,6 +273,8 @@ function syncButtons(){
   $('#night').setAttribute('aria-pressed',R.night);$('#night').classList.toggle('on',R.night);
 }
 $('#back').onclick=closeScore;
+$('#peek').onclick=()=>$('#reader').classList.remove('hide');
+$('#hidebar').onclick=()=>$('#reader').classList.add('hide');
 $('#prev').onclick=()=>go(-1);$('#next').onclick=()=>go(1);
 $('#seek').oninput=e=>{R.cur=+e.target.value;show()};
 $('#spread').onclick=()=>{R.double=!R.double;if(R.double&&R.cur%2===0)R.cur--;lsSet('atril-double',R.double?'1':'0');syncButtons();show()};
@@ -478,7 +483,7 @@ async function startFollow(){
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){toast('Permite el micrófono para esta página.',6000);stopFollow()}};
   rec.onend=()=>{if(F.on){try{rec.start()}catch(e){}}};
   F.rec=rec;try{rec.start()}catch(e){}
-  toast('Escuchando. Canta y te sigo.');$('#reader').classList.add('hide');
+  toast('Escuchando. Canta y te sigo.');
 }
 function stopFollow(){
   F.on=false;if(F.rec){F.rec.onend=null;try{F.rec.stop()}catch(e){}F.rec=null}
