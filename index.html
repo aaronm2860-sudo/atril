@@ -74,7 +74,7 @@ h1{font:500 2rem/1 var(--f-display);margin:0;letter-spacing:-.01em}
 </head><body>
 <div id="lib">
   <header>
-    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano. · v9</p></div>
+    <div><h1>Atril</h1><p class="sub">Tus partituras, siempre a mano. · v10</p></div>
     <div class="tools"><button id="theme" aria-label="Cambiar tema">Tema</button><button id="gdrive" hidden>Elegir de Drive</button><button id="gsync" hidden>Actualizar de Drive</button><button class="primary" id="add">Añadir partitura</button></div>
   </header>
   <div id="list"></div>
@@ -527,7 +527,7 @@ function relock(){
   if(k<4)return;
   let best=-1,bi=-1,bt=0,bd=1e9;
   for(let t=0;t<12;t++){
-    const lo=Math.max(k-1,F.pos-10),hi=Math.min(N.length-1,F.pos+40);
+    const lo=Math.max(k-1,F.pos-40),hi=Math.min(N.length-1,F.pos+40);
     for(let i=lo;i<=hi;i++){
       let s=0;for(let q=0;q<k;q++)if((N[i-k+1+q].pc+t)%12===H[H.length-k+q])s++;
       s+=t===P.trans?0.5:0;
@@ -620,10 +620,11 @@ function onHeard(text){
   else{clearTimeout(F.timer);F.timer=setTimeout(()=>{F.last=Date.now();matchHeard(F.pending)},230)}
 }
 
-/* ===== resaltado común ===== */
+/* ===== resaltado común: marca lo que VIENE, no lo que ya cantaste ===== */
 const curItem=()=>F.mode==='notes'?(F.notes&&F.notes[F.pos]):(F.words&&F.words[F.pos]);
+const nextItem=()=>{const A=F.mode==='notes'?F.notes:F.words;if(!A||!A.length)return null;return A[Math.min(F.pos+1,A.length-1)]};
 function chip(){
-  const e=$('#chip'),w=F.on&&F.pos>=0?curItem():null;
+  const e=$('#chip'),w=F.on?nextItem():null;
   if(!w){e.hidden=true;return}
   const txt=[w.sec,w.bpm?'♩ = '+w.bpm:''].filter(Boolean).join('  ·  ');
   e.textContent=txt;e.hidden=!txt;
@@ -631,37 +632,42 @@ function chip(){
 function drawHL(){
   document.querySelectorAll('.hl').forEach(e=>e.remove());
   chip();
-  const cur=F.on&&F.pos>=0?curItem():null;
-  if(!cur||!R.shown)return;
-  const wrap=pages.querySelector('.pg[data-page="'+cur.p+'"]');if(!wrap)return;
-  const i=R.shown.indexOf(cur.p),H=R.dims[i].h,s=R.scale;
+  const nxt=F.on?nextItem():null,cur=F.on&&F.pos>=0?curItem():null;
+  if(!nxt||!R.shown||!R.shown.includes(nxt.p))return;
+  const wrap=pages.querySelector('.pg[data-page="'+nxt.p+'"]');if(!wrap)return;
+  const i=R.shown.indexOf(nxt.p),H=R.dims[i].h,s=R.scale;
   const mk=(x,y,w,h,cls)=>{const d=document.createElement('div');d.className='hl '+cls;
     d.style.cssText='left:'+x*s+'px;top:'+(H-y)*s+'px;width:'+w*s+'px;height:'+h*s+'px';wrap.append(d);return d};
   let mark;
   if(F.mode==='notes'){
-    const sp=cur.space,rowNotes=F.notes.filter(n=>n.p===cur.p&&n.row===cur.row);
+    const sp=nxt.space,rowNotes=F.notes.filter(n=>n.p===nxt.p&&n.row===nxt.row);
     const x1=rowNotes[0].x-sp*3,x2=rowNotes[rowNotes.length-1].x+sp*2;
-    mk(x1,cur.row+sp*4.2,x2-x1,sp*8.4,'line');
-    mk(x1,cur.row+sp*4.2,Math.max(cur.x-x1,0),sp*8.4,'done');
-    mark=mk(cur.x-sp*0.9,cur.y+sp*1.5,sp*3,sp*3,'ring');
+    mk(x1,nxt.row+sp*4.2,x2-x1,sp*8.4,'line');
+    if(cur&&cur.p===nxt.p&&cur.row===nxt.row)mk(x1,nxt.row+sp*4.2,Math.max(cur.x+cur.w-x1,0),sp*8.4,'done');
+    mark=mk(nxt.x-sp*0.9,nxt.y+sp*1.5,sp*3,sp*3,'ring');
   }else{
     let x1=1e9,x2=0;
-    for(const w of F.words)if(w.p===cur.p&&Math.abs(w.y-cur.y)<4){x1=Math.min(x1,w.x);x2=Math.max(x2,w.x+w.w)}
-    mk(x1-2,cur.y+cur.h,x2-x1+4,cur.h*1.3,'line');
-    mark=mk(cur.x-1,cur.y+cur.h,Math.max(cur.w,cur.h)+2,cur.h*1.3,'word');
+    for(const w of F.words)if(w.p===nxt.p&&Math.abs(w.y-nxt.y)<4){x1=Math.min(x1,w.x);x2=Math.max(x2,w.x+w.w)}
+    mk(x1-2,nxt.y+nxt.h,x2-x1+4,nxt.h*1.3,'line');
+    mark=mk(nxt.x-1,nxt.y+nxt.h,Math.max(nxt.w,nxt.h)+2,nxt.h*1.3,'word');
   }
   if(R.fitW||R.zoom>1)mark.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'});
 }
 function followTo(){
-  const cur=curItem();
-  if(!cur)return;
-  if(!R.shown.includes(cur.p)){R.cur=R.double&&cur.p%2===0?cur.p-1:cur.p;show()}else drawHL();
+  const t=nextItem();if(!t)return;
+  if(!R.shown.includes(t.p)){R.cur=R.double&&t.p%2===0?t.p-1:t.p;show()}else drawHL();
 }
 function syncFollow(){const b=$('#follow');b.textContent=F.on?'Siguiendo':'Seguir voz';b.classList.toggle('on',F.on);b.setAttribute('aria-pressed',F.on)}
 function resetPosToPage(){
   if(!F.on)return;
-  if(F.mode==='notes'&&F.notes){const f=F.notes.findIndex(n=>n.p>=R.cur);F.pos=Math.max(-1,(f<0?0:f)-1);P.miss=0}
-  else if(F.words){const f=F.words.findIndex(w=>w.p>=R.cur),t=f<0?0:f;F.pos=Math.max(0,t-1);F.cpos=F.start[t]||0}
+  const step=R.double?2:1,vis=p=>p>=R.cur&&p<R.cur+step;
+  if(F.mode==='notes'&&F.notes){
+    if(F.pos>=0&&F.notes[F.pos]&&vis(F.notes[F.pos].p))return;
+    const f=F.notes.findIndex(n=>n.p>=R.cur);F.pos=Math.max(-1,(f<0?0:f)-1);P.miss=0;
+  }else if(F.words){
+    if(F.pos>=0&&F.words[F.pos]&&vis(F.words[F.pos].p))return;
+    const f=F.words.findIndex(w=>w.p>=R.cur),t=f<0?0:f;F.pos=Math.max(0,t-1);F.cpos=F.start[t]||0;
+  }
 }
 async function startFollow(){
   if(!R.pdf){toast('Solo funciona con partituras en PDF.');return}

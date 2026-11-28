@@ -1,6 +1,6 @@
 // Atril: guarda la app y el lector de PDF para que abra sin conexión.
 // La página principal se pide primero a la red (así siempre llega la versión nueva) y, sin conexión, sale de la copia guardada.
-const CACHE = 'atril-v9';
+const CACHE = 'atril-v10';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
