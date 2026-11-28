@@ -1,5 +1,5 @@
 // Atril: guarda la app y el lector de PDF para que abra sin conexión.
-const CACHE = 'atril-v5';
+const CACHE = 'atril-v6';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
